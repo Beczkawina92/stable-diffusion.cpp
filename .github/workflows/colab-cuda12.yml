@@ -1,0 +1,69 @@
+name: Build Colab CUDA 12.4
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-colab-cu12:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+
+      - name: Setup Node & pnpm (для нативного Web UI)
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.15.1
+
+      - name: Install CUDA 12.4.1
+        uses: Jimver/cuda-toolkit@v0.2.35
+        with:
+          cuda: "12.4.1"
+          method: "network"
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "thrust"]'
+
+      - name: ccache
+        uses: ggml-org/ccache-action@v1.2.21
+        with:
+          variant: ccache
+          key: colab-ubuntu22-cu124
+          max-size: "2G"
+
+      - name: Build sd-server & sd-cli
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build p7zip-full
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSD_CUDA=ON \
+            -DCMAKE_CUDA_ARCHITECTURES="75" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache \
+            -DSD_BUILD_SHARED_LIBS=ON \
+            -DSD_BUILD_SHARED_GGML_LIB=ON \
+            -DGGML_BACKEND_DL=ON \
+            -DGGML_NATIVE=OFF \
+            -DSD_SERVER_BUILD_FRONTEND=ON \
+            -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON \
+            -DCMAKE_INSTALL_RPATH='$ORIGIN'
+          cmake --build build --target sd-server sd-cli
+
+      - name: Pack
+        run: |
+          mkdir -p out
+          cp -P build/bin/* out/
+          # если нужно прямо со всеми .so и скриптами DGL:
+          cp -r docs/dgl out/dgl_examples
+          7z a -mx=5 sd-colab-cu12.7z ./out/*
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: sd-colab-cu12
+          path: sd-colab-cu12.7z
