@@ -42,18 +42,18 @@ server. Keep the console window open while using the Web UI.
 sh ./start-server.sh
 ```
 
-To start the executable directly instead, run from the build directory:
+To start the executable directly, run from the repository root:
 
 **Windows (PowerShell)**
 
 ```powershell
-.\bin\Release\sd-server.exe --model-dir ..\models
+.\build\bin\Release\sd-server.exe --model-dir models
 ```
 
 **Linux/macOS**
 
 ```sh
-./bin/sd-server --model-dir ../models
+./build/bin/sd-server --model-dir models
 ```
 
 The Windows path above is for a Visual Studio Release build. Adjust the path
@@ -94,6 +94,8 @@ loading progress alongside sampling and output encoding.
 2. Open **Sample & Guidance** to set **Method**, **Scheduler**, **Steps**, and
    **CFG Scale** when the model guide specifies values different from the recipe
    defaults. Set the output dimensions in **Aspect Ratio & Resolution**.
+   For image generation, **Preset sigmas** displays the step count defined by
+   the preset. Select another scheduler to set your own step count.
 3. Supply inputs for the chosen task. Editing recipes use **Reference Images**;
    IP-Adapter uses **IP-Adapter Image**. For image-to-video, use video generation
    and upload a **Start Frame**; add an **End Frame** only for a compatible
@@ -130,11 +132,16 @@ Open the Web UI and select **DGL** in the header. The workspace follows the
 server's `--listen-ip` setting. The default `127.0.0.1` limits access to the
 server machine. When the server listens on a LAN interface, open the Web UI
 using the server's LAN IP and port to use the workspace from another device.
-Use **Search scripts** to filter the script list, then select a saved script or
-choose **New**. **Save** updates the current file or asks for a name for a new
-script. Use **Save as…** to save a copy. The editor reopens the last saved script
-used in that browser when it is still available. **Run** submits the current
-editor text to the generation queue, including unsaved edits. The status bar
+Search **My scripts** and **Templates** together. Choose a built-in template
+to edit it in the workspace, open a saved script, or choose **New**. When a
+template is open, **Save** suggests its original path inside your script
+directory and opens the saved copy. **Save** updates an existing personal
+script, and **Save as…** saves a copy. Enter a relative path such as
+`wan/experiments/example.dgl` to save in a subdirectory. The server creates
+missing folders, and **My scripts** lists scripts by their relative paths.
+The editor reopens the last saved script used in that browser when it is
+still available. **Run** submits the current editor
+text to the generation queue, including unsaved edits. The status bar
 below the editor shows progress and keeps the final status and elapsed time.
 The server terminal displays weight-loading throughput and sampling speed.
 
@@ -171,18 +178,46 @@ DGL jobs share an execution context for the lifetime of the server. Compatible
 scripts can reuse loaded model components across runs. The context can release
 idle weights under memory pressure.
 
-Scripts are listed and saved in the server's working directory under
+Personal scripts are listed and saved in the server's working directory under
 `dgl/` by default. Use `--dgl-dir` to select another directory. Script paths
-are relative to the server's working directory. Model files and their
-dependencies must reside under one of the configured `--model-dir` roots.
+are relative to the server's working directory. Start the server from the
+repository root to use the built-in templates with `models/`, `input/` and
+`output/`. Model files and their dependencies must reside under one of the
+configured `--model-dir` roots.
 Write results under `output/` by default. For example,
 `image::save("output/result.png", image)` saves a PNG. Use `--output-dir` to
 choose a dedicated directory for DGL writes and previews. For example, start
-the server with `--model-dir ../models --output-dir renders` and use
+the server with `--model-dir models --output-dir renders` and use
 `image::save("renders/result.png", image)` to save and preview the PNG.
 Relative paths still resolve from the server's working directory. Absolute
 paths under the configured output directory also work. Writes outside that
 directory are denied.
+
+### DGL model downloads
+
+Start the server with `--autodl on` to fetch missing files declared by
+[`# model-source:`](../../docs/dgl.md#model-sources)
+when a DGL job runs. The default is `off`. Both the configured model roots
+and the download write policy must allow the target. The working directory
+is writable by default for downloads. Repeat `--allow-download-dir` to
+authorize extra roots, including the target of a linked model directory.
+
+```powershell
+.\build\bin\Release\sd-server.exe --model-dir models --autodl on
+```
+
+```sh
+./build/bin/sd-server --model-dir models --autodl on
+```
+
+Automatic downloads are available to requests authenticated with a server API
+key and to loopback requests that send a same-origin `Origin` header. The job
+reports download progress before loading models.
+The [download concurrency and proxy settings](../cli/README.md#automatic-dgl-model-downloads)
+also apply to the server.
+Set `HF_TOKEN` in the server process environment to authenticate downloads from
+Hugging Face. Jobs allowed to download can use the repository access granted
+by this token.
 
 ## Model management
 
@@ -462,13 +497,23 @@ configured defaults.
 
 | Option | Default | Purpose |
 | --- | --- | --- |
-| `--listen-ip <ip>` | `127.0.0.1` | Server listen address |
-| `--listen-port <port>` | `1234` | Server listen port |
+| `--listen-ip <ip>` | `127.0.0.1` | Server listen address, or a Unix domain socket path ending in `.sock` |
+| `--listen-port <port>` | `1234` | Server listen port (ignored for Unix domain sockets) |
 | `--dgl-dir <path>` | `dgl` | Script directory for the DGL editor |
 | `--output-dir <path>` | `output` | Directory for DGL writes and output previews |
 | `--no-media-view` | Off | Disable the media view endpoint |
 | `--max-pending-jobs <count>` | `64` | Maximum async jobs queued or generating |
 | `--completed-ttl-seconds <seconds>` | `600` | Retention time for completed async jobs |
+
+To serve over a Unix domain socket, pass a path ending in `.sock`, for example
+`--listen-ip /tmp/sd.sock`, and connect with
+`curl --unix-socket /tmp/sd.sock http://localhost/`. A path starting with `@`
+is bound as `./@name.sock` relative to the current directory, not as a Linux
+abstract socket. The server removes the socket file it created when stopped
+with Ctrl+C, `SIGTERM` or `SIGHUP`, or on Windows when its console window is
+closed. If that file has been replaced in the meantime, it is left alone. If a
+file already exists at the path, for example after the server was killed,
+startup fails with an error. Remove the file once no server is using it.
 
 ### Access
 
@@ -504,17 +549,16 @@ Startup fails if an access option is missing its value, a list is empty
 
 | Option | Default | Memory released when idle |
 | --- | --- | --- |
-| `--weight-staging-ttl <seconds>` | `-1` | GPU staging copies of weights backed by RAM, including components placed on CPU by `--params-backend cpu` or auto-fit. The next request uploads the needed weights from RAM. |
 | `--weight-residency-ttl <seconds>` | `-1` | Cached model components, including RAM weights, GPU weights, staging copies, and component caches. The next request loads the needed components from their files. |
 
-Both options also clear idle reusable buffers on supported backends after
-releasing weights.
+The option also clears idle reusable buffers on supported backends after
+releasing weights. GPU copies of weights stored in RAM, on another GPU, or on
+disk are released when each component finishes, so they need no idle timer.
 
-For either option, `-1` disables release, `0` releases as soon as the shared
+`-1` disables release, `0` releases as soon as the shared
 context is idle, and a positive integer sets the idle time in seconds. The
 timer starts when the last job finishes. Running and queued generation or DGL
-jobs defer release. Status and progress requests do not reset the timer. If
-both deadlines are due, the server unloads the model components in one step.
+jobs defer release. Status and progress requests do not reset the timer.
 The configured model and the model catalog remain available after unloading.
 
 ### Logging

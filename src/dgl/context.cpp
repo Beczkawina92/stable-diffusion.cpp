@@ -7,7 +7,7 @@
 #include <iterator>
 #include <limits>
 
-#include "core/ggml_graph_cut.h"
+#include "core/max_vram.h"
 #include "core/probe/backend_probe.h"
 #include "core/util.h"
 #include "dgl/model_value.h"
@@ -24,7 +24,6 @@ namespace sd::dgl {
         model_execution_.backend_probes       = std::make_shared<BackendProbeCache>();
         model_execution_.family_probes        = std::make_shared<models::FamilyProbeCache>();
         model_execution_.defer_initialization = true;
-        models->set_retain_weights(true);
         models->set_idle_resource_eviction([this] { return evict_idle_resource(); });
     }
 
@@ -138,11 +137,8 @@ namespace sd::dgl {
             if (!parse_strict_bool(value, enabled))
                 throw std::runtime_error("batched_cfg expects a boolean");
             batched_cfg = enabled;
-        } else if (key == "console_progress") {
-            if (!parse_strict_bool(value, callbacks.console_progress))
-                throw std::runtime_error("console_progress expects a boolean");
         } else if (key == "max_vram") {
-            ggml_graph_cut::MaxVramAssignment limit;
+            MaxVramAssignment limit;
             std::string error;
             if (!limit.parse(value, &error) || !limit.canonicalize_backend_keys(&error))
                 throw std::runtime_error(error);

@@ -91,6 +91,8 @@ private:
 };
 
 bool sd_backend_is(ggml_backend_t backend, const std::string& name);
+bool sd_backend_is_amd_vulkan(ggml_backend_dev_t device);
+ggml_backend_buffer_type_t sd_backend_dev_host_buffer_type(ggml_backend_dev_t device);
 bool sd_backend_is_cpu(ggml_backend_t backend);
 bool sd_backend_is_cuda_family(ggml_backend_t backend);
 bool sd_backend_supports_cuda_mma(ggml_backend_t backend);
@@ -113,6 +115,13 @@ bool sd_parse_backend_assignment(const std::string& spec, SDBackendAssignment* a
 bool sd_parse_flash_attention_assignment(const std::string& spec, SDBackendAssignment* assignment, std::string* error);
 bool sd_parse_conv_direct_assignment(const std::string& spec, SDBackendAssignment* assignment, std::string* error);
 bool sd_parse_linear_type_assignment(const std::string& spec, SDBackendAssignment* assignment, std::string* error);
+// auto|flash|sage|int8|sol|off (i8 is normalized to int8) with module assignments such as
+// "auto,diffusion=int8,te=off". A later default replaces an earlier default and a later
+// module assignment replaces an earlier one for that module, but a module assignment wins
+// over the default regardless of order ("diffusion=int8,off" keeps int8 for diffusion).
+// sage, int8, and sol are diffusion-only: a bare default applies them to the diffusion model only.
+bool sd_parse_attn_type_assignment(const std::string& spec, SDBackendAssignment* assignment, std::string* error);
+std::string sd_attn_type_for_module(const SDBackendAssignment& assignment, SDBackendModule module);
 const char* sd_backend_module_name(SDBackendModule module);
 void ggml_ext_im_set_f32_1d(const struct ggml_tensor* tensor, int i, float value);
 bool add_rpc_devices(const std::string& servers);
