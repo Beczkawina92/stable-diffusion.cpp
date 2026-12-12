@@ -59,8 +59,8 @@ namespace sd::dgl {
         auto argument     = optional("attn_type", Kind::String, "auto");
         argument.validate = [](const Value& value) {
             const auto type = trim(value.scalar.get_ref<const std::string&>());
-            if (type != "auto" && type != "flash" && type != "sage" && type != "int8" && type != "i8" && type != "sol" && type != "off")
-                throw std::runtime_error("attn_type expects auto, flash, sage, int8 (i8), sol, or off");
+            if (type != "auto" && type != "flash" && type != "sage" && type != "int8" && type != "i8" && type != "sol" && type != "spark" && type != "off")
+                throw std::runtime_error("attn_type expects auto, flash, sage, int8 (i8), sol, spark, or off");
         };
         return argument;
     }
@@ -773,10 +773,6 @@ namespace sd::dgl {
         registry["media::supported_formats"] = make_operation(
             {}, {{Kind::Dict}, {{"image", {Kind::List, Kind::String}}, {"video", {Kind::List, Kind::String}}, {"audio", {Kind::List, Kind::String}}}},
             execute_media_supported_formats);
-        registry["media::read_metadata"] = make_operation(
-            {required("path", Kind::String), choice("format", {"text", "json"}, "text"), optional("raw", Kind::Boolean, false),
-             optional("brief", Kind::Boolean, false), optional("structural", Kind::Boolean, false)},
-            {Kind::String}, execute_read_metadata);
         registry["media::save"] = make_operation(
             {required("path", Kind::String), required("media", Kind::Dict)}, {Kind::String}, execute_save_media);
         register_value_operations(registry);
