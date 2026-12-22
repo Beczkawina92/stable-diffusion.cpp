@@ -11,7 +11,7 @@ namespace sd::weights {
         return current == current_.end() ? key.second : key.second - std::min(key.second, current->second);
     }
 
-    void WeightPrefetcher::enter(uintptr_t session, size_t segment) {
+    void WeightPrefetcher::enter(uintptr_t session, size_t segment, ggml_backend_t consumer) {
         current_model_.start();
         current_[session] = segment;
         const Segment key{session, segment};
@@ -22,7 +22,7 @@ namespace sd::weights {
         try {
             auto& job = *it->second;
             job.submit(transfers_, UploadPhase::AfterCompute);
-            job.commit(store_, policy_, store_.next_use_epoch());
+            job.commit(store_, policy_, store_.next_use_epoch(), consumer);
             if (job.empty())
                 jobs_.erase(it);
         } catch (...) {
@@ -138,6 +138,7 @@ namespace sd::weights {
                 const bool admitted = reserve(uploads, !has_file_upload);
                 if (admitted || (has_file_upload && !resident.empty() && reserve(resident, true)))
                     job->prepare_uploads(policy_, resources, plan, buffer, admitted && has_file_upload);
+                job->defer_release(reservations_, request.compute_backend, buffer);
             }
         }
         if (job->has_uploads())
@@ -158,13 +159,12 @@ namespace sd::weights {
     }
 
     void WeightPrefetcher::schedule_model(size_t phase, uint64_t resource, size_t budget, std::vector<PrefetchCandidate> candidates) {
-        constexpr size_t batch_bytes = 512ULL * 1024 * 1024;
         if (candidates.empty() || !budget || planned(phase, resource))
             return;
         ModelReadPlan window{budget, {}};
         PrefetchResources resources{reservations_, transfers_, file_transfers_, reader_, &window};
         while (!candidates.empty() && window.remaining) {
-            auto plan = plan_prefetch_batch(candidates, std::min(window.remaining, MAX_WEIGHT_BLOCK_BYTES), batch_bytes);
+            auto plan = plan_prefetch_batch(candidates, std::min(window.remaining, MAX_WEIGHT_BLOCK_BYTES), HOST_WEIGHT_BLOCK_BYTES);
             if (plan.entries.empty())
                 break;
             auto job = std::make_unique<PrefetchJob>();
@@ -377,5 +377,7 @@ namespace sd::weights {
         next_model_.finish();
         while (!jobs_.empty())
             jobs_.erase(std::prev(jobs_.end()));
+        transfers_.release();
+        file_transfers_.release();
     }
 }
